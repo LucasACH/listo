@@ -84,8 +84,10 @@ The README also explains [how Listo works](README.md#how-it-works).
   | `LISTO_NOTARY_TEAM_ID` | Its team ID |
   | `LISTO_NOTARY_PASSWORD` | An app-specific password for that Apple ID |
 
-  Without them the workflow stops at its first step and names what is missing. It keeps the image
-  as a workflow artifact; publishing a release stays a step a person takes.
+  Without them, a tag push counts as an unsigned release: the workflow says so and skips signing,
+  and the release gets the image `scripts/release.sh` makes without secrets. Run by hand, it fails
+  and names what is missing. It keeps a signed image as a workflow artifact; publishing a release
+  stays a step a person takes.
 
 Listo follows Claude Code through its debug log and its screen, which are not a public interface.
 If you change how Listo reads them (the patterns in `app/Engine/Voice.swift`, the timings in
