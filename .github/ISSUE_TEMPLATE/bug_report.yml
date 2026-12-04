@@ -1,0 +1,112 @@
+name: Bug report
+description: Listo did something wrong, or stopped working after an update.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A security problem goes through private reporting instead (see
+        SECURITY.md), never a public issue.
+
+        Before you file: `~/Library/Logs/Listo/listo.log` often says what failed. It never holds a
+        transcript, and it describes Claude Code's screen without quoting it. When Claude Code fails
+        to start, it does quote its startup screen, which can show your account, so read the log
+        before you paste it.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, and what Listo did. Include any message it showed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If it happens every time, the shortest way to make it happen.
+      placeholder: |
+        1. Open Notes and click in a note.
+        2. Hold Fn and say "testing".
+        3. Let go.
+  - type: input
+    id: listo-version
+    attributes:
+      label: Listo version
+      description: In Finder, select Listo in Applications and choose File › Get Info.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed Listo
+      options:
+        - Downloaded from Releases
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu › About This Mac.
+      placeholder: "macOS 15.6"
+    validations:
+      required: true
+  - type: input
+    id: mac-model
+    attributes:
+      label: Mac model
+      placeholder: "MacBook Air (M2, 2022)"
+    validations:
+      required: true
+  - type: dropdown
+    id: lid
+    attributes:
+      label: Was the lid closed?
+      description: The built-in microphone records silence when the lid is closed.
+      options:
+        - Lid open
+        - Lid closed (clamshell, with an external display)
+        - Not a laptop
+    validations:
+      required: true
+  - type: dropdown
+    id: microphone
+    attributes:
+      label: Microphone
+      options:
+        - Built-in
+        - Wired (USB, or the headphone jack)
+        - Bluetooth
+        - Other, or I am not sure
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code version
+      description: The output of `claude --version` in Terminal.
+      placeholder: "2.1.335 (Claude Code)"
+    validations:
+      required: true
+  - type: input
+    id: tmux-version
+    attributes:
+      label: tmux version
+      description: >-
+        Listo carries its own tmux, so this only matters if you built Listo yourself or have tmux
+        installed. The output of `tmux -V`, or leave it empty.
+      placeholder: "tmux 3.6a"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The lines from `~/Library/Logs/Listo/listo.log` around the failure.
+      render: text

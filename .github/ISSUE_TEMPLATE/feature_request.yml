@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something Listo could do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Listo is small on purpose: hold a key, speak, and your words are pasted. Ideas that keep it
+        that way are the easiest to take.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were trying to do, and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like Listo to do
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: Workarounds, settings, or other apps you considered.
