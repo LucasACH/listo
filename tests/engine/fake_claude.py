@@ -106,7 +106,9 @@ while True:
             log("[voice] Final transcript assembled (0 chars)")
             notice = "No speech detected."
         else:
-            assert spaces >= 7, "the release grace period should send extra repeats"
+            # The burst of 5, then at least one repeat: the release grace sends one even when the key
+            # is let go the moment the engine started a hold again after Claude ended the last one.
+            assert spaces >= 6, "the release grace period should send extra repeats"
             recordings += 1
             prompt = (prompt + " " if prompt else "") + (transcript or f"Prueba de voz {recordings}.\nSecond line.")
             log(f"[voice] Final transcript assembled ({len(prompt)} chars)")
