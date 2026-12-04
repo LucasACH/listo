@@ -12,6 +12,11 @@ HERE = Path(__file__).parent
 FAKE_CLAUDE = HERE / "fake_claude.py"
 # The app's own executable, which test.sh has just compiled, run as the engine.
 ENGINE = os.environ["LISTO_ENGINE"]
+# How much slower than a Mac on a desk this one may be. A shared CI runner can leave the engine's
+# Spaces, sent 50 ms apart, more than Claude Code's 200 ms apart, and its holds would end early.
+# The stand-in's window and the time limits below grow by this factor; at 1 they are Claude Code's.
+SLACK = float(os.environ.get("LISTO_TEST_SLACK", "1"))
+RELEASE = 0.2 * SLACK
 
 
 class DictationTest(unittest.TestCase):
@@ -23,7 +28,7 @@ class DictationTest(unittest.TestCase):
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             # No login shell: the tests must not depend on this Mac's profile.
             env={**os.environ, "LISTO_CLAUDE": str(FAKE_CLAUDE), "LISTO_LOGIN_ENV": "0",
-                 "LISTO_WORKSPACE": tmp.name, **env},
+                 "LISTO_WORKSPACE": tmp.name, "TEST_RELEASE": str(RELEASE), **env},
         )
         def cleanup():
             process.stdin.close()
@@ -63,7 +68,7 @@ class DictationTest(unittest.TestCase):
             self.send(process, "start")
             self.assertEqual(self.receive(process), {"state": "recording"})
             # The cue fires once audio is buffered, not after the stream connects.
-            self.assertLess(time.monotonic() - started, 0.3)
+            self.assertLess(time.monotonic() - started, 0.3 * SLACK)
             meter = self.receive(process, include_level=True)
             self.assertEqual(meter["state"], "level")
             self.assertAlmostEqual(meter["level"], 5 / 7)
@@ -73,7 +78,7 @@ class DictationTest(unittest.TestCase):
             self.assertEqual(self.receive(process),
                              {"state": "done", "text": f"Prueba de voz {number}.\nSecond line."})
             # Grace 0.05 s + Claude's 0.2 s release + 0.05 s transcription, then no idle waits.
-            self.assertLess(time.monotonic() - stopped, 0.55)
+            self.assertLess(time.monotonic() - stopped, 0.55 * SLACK)
         process.stdin.close()
         self.assertEqual(process.wait(5), 0)
 
@@ -569,13 +574,18 @@ class DictationTest(unittest.TestCase):
         self.assertEqual(self.receive(process), {"state": "ready"})
         self.send(process, "start")
         self.assertEqual(self.receive(process), {"state": "recording"})
-        # Claude ends the hold twice while the key is still down.
+        # Claude ends the hold at least once while the key is still down (twice on a fast Mac).
         time.sleep(1.3)
         self.send(process, "stop")
         self.assertEqual(self.receive(process), {"state": "finishing"})
-        self.assertEqual(self.receive(process), {"state": "done", "text": (
-            "Prueba de voz 1.\nSecond line. Prueba de voz 2.\nSecond line. "
-            "Prueba de voz 3.\nSecond line.")})
+        # Every hold went into the one draft, in order. How many fit in the time depends on the
+        # machine, so the test asks for the order and at least one new hold, not an exact count.
+        event = self.receive(process)
+        self.assertEqual(event["state"], "done", event)
+        holds = event["text"].count("Prueba de voz")
+        self.assertGreaterEqual(holds, 2, event["text"])
+        self.assertEqual(event["text"], " ".join(
+            f"Prueba de voz {number}.\nSecond line." for number in range(1, holds + 1)))
         # The next capture starts from an empty draft.
         self.send(process, "start")
         self.assertEqual(self.receive(process), {"state": "recording"})

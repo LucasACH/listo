@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Emulate the Claude Code behavior the helper relies on (measured on 2.1.334):
-# hold-to-talk starts after 5 Spaces, finishes 200 ms after the last one, logs its
+# hold-to-talk starts after 5 Spaces, finishes 200 ms after the last one (TEST_RELEASE), logs its
 # voice events, reads the external editor's file back into the prompt, cancels a
 # recording on a lone Escape, and quits on Ctrl-C at an empty prompt. A new hold appends to
 # the draft. TEST_SELF_STOP ends each hold after that many seconds, as Claude Code does on its own.
@@ -81,12 +81,15 @@ state = "idle"
 last_space = 0
 recordings = 0
 self_stop = float(os.getenv("TEST_SELF_STOP", "0"))
+# How long after the last Space a hold ends: 200 ms in Claude Code. The tests widen it on a machine
+# so busy that the engine's Spaces, 50 ms apart, can arrive further apart than that.
+release = float(os.getenv("TEST_RELEASE", "0.2"))
 # How long a transcript takes to come back once the hold has ended.
 transcribing = float(os.getenv("TEST_TRANSCRIBING", "0.05"))
 # A later Claude Code that also words anew what its screen shows meanwhile.
 indicator = "Working on your words" if os.getenv("TEST_NEW_SCREEN") == "1" else "Transcribing…"
 while True:
-    timeout = max(0, last_space + 0.2 - time.monotonic()) if state == "recording" else None
+    timeout = max(0, last_space + release - time.monotonic()) if state == "recording" else None
     if state == "recording" and self_stop:
         timeout = max(0, min(timeout, recording_since + self_stop - time.monotonic()))
     if state == "transcribing":

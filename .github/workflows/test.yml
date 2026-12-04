@@ -58,6 +58,11 @@ jobs:
           # A label that gave the other architecture would test the wrong half silently.
           [ "$(uname -m)" = "$EXPECTED_ARCH" ] || { echo "::error::expected $EXPECTED_ARCH, got $(uname -m)"; exit 1; }
       - name: Run every test
+        # A hosted runner shares a few cores between tmux, the stand-in and the engine, and can
+        # leave the engine's Spaces further apart than Claude Code's 200 ms window. The engine
+        # tests widen that window and their time limits threefold here; on a Mac they stay exact.
+        env:
+          LISTO_TEST_SLACK: "3"
         run: scripts/test.sh
 
   package:

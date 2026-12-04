@@ -53,7 +53,8 @@ The README also explains [how Listo works](README.md#how-it-works).
   a new test.
 - **The engine** is tested end to end in `tests/engine/test_engine.py`: the compiled app run with
   `--engine`, the bundled tmux, and `tests/engine/fake_claude.py`, a stand-in that behaves like
-  Claude Code's voice mode.
+  Claude Code's voice mode. On a slow or busy machine, `LISTO_TEST_SLACK=3` widens the stand-in's
+  200 ms window and the tests' time limits threefold, as CI does.
 - **Python** is used in the build as well as in the engine tests, always as macOS's own
   `/usr/bin/python3` and only the standard library: `scripts/build.sh` makes the sound cues with
   it, `scripts/build-tmux.sh` collects the tmux licence notices with `scripts/license-notices.py`,
