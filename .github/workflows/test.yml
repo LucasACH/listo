@@ -1,0 +1,115 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+# The runners below are every standard macOS image GitHub hosts as of December 2026, an Apple
+# silicon one and an Intel one for each macOS version. The labels are written out instead of
+# macos-latest so that a move to a newer macOS shows up as a change here, not as a surprise.
+#   https://github.com/actions/runner-images#available-images
+#   https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+# macOS 13 and macOS 14 have no hosted runner any more (macOS 13 was retired in December 2025, and
+# macOS 14 on November 2, 2026: actions/runner-images#13402 and #13518), so nothing here runs on
+# them. Listo is built for macOS 13.0 and the package job checks that the binaries say so, but that
+# is a promise from the build settings, not a run on macOS 13. A new label goes in both matrices.
+#
+# What none of this can cover, because a hosted runner cannot grant it or does not have it:
+#   - Accessibility and the microphone: the keyboard tap, the paste into another app and the
+#     recording itself. They need a person to approve a prompt, so the shipped app's permission
+#     and paste behaviour is tested by hand only.
+#   - The real Claude Code: it needs an account that is signed in. The tests use a stand-in, and
+#     scripts/selftest.sh checks the real one on a Mac that has it.
+#   - A physical Intel Mac and the macOS 13 and 14 releases (see above). The Intel jobs run on
+#     GitHub's Intel images, which are macOS 15 and 26.
+jobs:
+  test:
+    # scripts/test.sh needs neither Claude Code (a stand-in replaces it) nor an installed tmux (it builds
+    # the copy Listo bundles from pinned sources, which needs the network and make). It compiles
+    # and runs everything for the runner's own architecture.
+    name: Test (${{ matrix.runner }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+          - { runner: macos-26, arch: arm64 }
+          - { runner: macos-26-intel, arch: x86_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          sw_vers && uname -m && swiftc --version && /usr/bin/python3 --version
+          # A label that gave the other architecture would test the wrong half silently.
+          [ "$(uname -m)" = "$EXPECTED_ARCH" ] || { echo "::error::expected $EXPECTED_ARCH, got $(uname -m)"; exit 1; }
+      - name: Run every test
+        run: scripts/test.sh
+
+  package:
+    # The path a release takes, without the secrets: scripts/release.sh builds the universal app
+    # and the disk image signed ad hoc, then scripts/verify-package.sh checks that disk image and
+    # the app copied out of it (the signature, both architectures in both programs, the macOS 13.0
+    # target, the licence notices) and runs that copy's own executable as the engine, on every
+    # architecture the runner can run, to prove it loads here. A break in build.sh or release.sh
+    # is found in the pull request, not at release time. Signing and notarizing, which need the
+    # owner's Apple Developer account, are checked by release.yml, which runs only on a version
+    # tag or by hand, where the secrets are.
+    name: Package (${{ matrix.runner }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+          - { runner: macos-26, arch: arm64 }
+          - { runner: macos-26-intel, arch: x86_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          sw_vers && uname -m && swiftc --version && /usr/bin/python3 --version
+          [ "$(uname -m)" = "$EXPECTED_ARCH" ] || { echo "::error::expected $EXPECTED_ARCH, got $(uname -m)"; exit 1; }
+      - name: Build the disk image, signed ad hoc
+        # No signing identity or notary profile exist here, and none are passed: release.sh then
+        # makes Listo-<version>-unsigned.dmg, which is named for what it is.
+        env:
+          LISTO_SIGN_IDENTITY: ""
+          LISTO_NOTARY_PROFILE: ""
+        run: scripts/release.sh
+      - name: Check the package
+        # It reports the package as ad hoc, not a release. The app is started only as the engine,
+        # with a stand-in for Claude Code. The menu-bar app itself needs Accessibility and the
+        # microphone, which a hosted runner cannot grant.
+        run: scripts/verify-package.sh
+      - name: Keep the unsigned disk image for a few days
+        # One copy, from the newest Apple silicon image, for trying a pull request's build. It is
+        # ad hoc signed, holds nothing but what is in the repository and carries no credential
+        # (the job has none), and it is not a release: it opens only through Open Anyway.
+        if: matrix.runner == 'macos-26'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Listo-unsigned-dmg
+          path: .build/release/Listo-*-unsigned.dmg
+          if-no-files-found: error
+          retention-days: 3
