@@ -1,0 +1,16 @@
+# What a build or a test run leaves behind
+*.app/
+.build/
+*.dSYM/
+__pycache__/
+
+# Editors and Xcode
+.DS_Store
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+DerivedData/
+
+# Worktrees made by git and by coding agents
+.worktrees/
+.claude/worktrees/
