@@ -1,0 +1,126 @@
+name: Release
+
+# The path a release takes, with the secrets: scripts/release.sh signs Listo with the owner's
+# Developer ID, has Apple notarize the app and the disk image and staples both tickets, then
+# scripts/verify-package.sh checks that exact disk image: the app copied out of it, its stapled
+# tickets, and that Gatekeeper accepts the image and the app as notarized. The image is kept as a
+# workflow artifact. Publishing it as a GitHub release stays a step a person takes.
+#
+# It runs only where the secrets are: on a pushed version tag (v<VERSION>) and by hand from the
+# Actions tab, in this repository. Never on a pull request, so a fork's code never meets them.
+#
+# The repository secrets it needs (Settings > Secrets and variables > Actions):
+#   LISTO_CERTIFICATE_P12           the "Developer ID Application" certificate and its private key,
+#                                   exported from Keychain Access as a .p12 file, then base64-encoded
+#   LISTO_CERTIFICATE_PASSWORD      the password the .p12 file was exported with
+#   LISTO_SIGN_IDENTITY             the certificate's name: "Developer ID Application: Name (TEAMID)"
+#   LISTO_NOTARY_APPLE_ID           the Apple ID of the developer account
+#   LISTO_NOTARY_TEAM_ID            its team ID (the TEAMID above)
+#   LISTO_NOTARY_PASSWORD           an app-specific password for that Apple ID (appleid.apple.com)
+# Without them the first step stops and names what is missing.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Sign, notarize and check the disk image
+    # A fork has neither the secrets nor any business signing as Listo.
+    if: github.repository == 'LucasACH/listo'
+    # The newest Apple silicon image, as for the unsigned image the pull requests keep. The package
+    # it makes is universal; verify-package.sh runs the Intel half under Rosetta when it can.
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      LISTO_NOTARY_PROFILE: listo-notary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the toolchain
+        run: sw_vers && uname -m && swiftc --version && /usr/bin/python3 --version
+      - name: Check the secrets and the version
+        env:
+          LISTO_CERTIFICATE_P12: ${{ secrets.LISTO_CERTIFICATE_P12 }}
+          LISTO_CERTIFICATE_PASSWORD: ${{ secrets.LISTO_CERTIFICATE_PASSWORD }}
+          LISTO_SIGN_IDENTITY: ${{ secrets.LISTO_SIGN_IDENTITY }}
+          LISTO_NOTARY_APPLE_ID: ${{ secrets.LISTO_NOTARY_APPLE_ID }}
+          LISTO_NOTARY_TEAM_ID: ${{ secrets.LISTO_NOTARY_TEAM_ID }}
+          LISTO_NOTARY_PASSWORD: ${{ secrets.LISTO_NOTARY_PASSWORD }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          missing=""
+          for name in LISTO_CERTIFICATE_P12 LISTO_CERTIFICATE_PASSWORD LISTO_SIGN_IDENTITY \
+              LISTO_NOTARY_APPLE_ID LISTO_NOTARY_TEAM_ID LISTO_NOTARY_PASSWORD; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::missing repository secrets:$missing"; exit 1; }
+          # A tag names the version it releases, and the app must say the same.
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$(cat VERSION)" ]; then
+            echo "::error::the tag $REF_NAME does not match VERSION ($(cat VERSION))"
+            exit 1
+          fi
+      - name: Put the certificate and the notary credentials in a temporary keychain
+        env:
+          LISTO_CERTIFICATE_P12: ${{ secrets.LISTO_CERTIFICATE_P12 }}
+          LISTO_CERTIFICATE_PASSWORD: ${{ secrets.LISTO_CERTIFICATE_PASSWORD }}
+          LISTO_SIGN_IDENTITY: ${{ secrets.LISTO_SIGN_IDENTITY }}
+          LISTO_NOTARY_APPLE_ID: ${{ secrets.LISTO_NOTARY_APPLE_ID }}
+          LISTO_NOTARY_TEAM_ID: ${{ secrets.LISTO_NOTARY_TEAM_ID }}
+          LISTO_NOTARY_PASSWORD: ${{ secrets.LISTO_NOTARY_PASSWORD }}
+        run: |
+          set -eu
+          keychain="$RUNNER_TEMP/listo-release.keychain-db"
+          password="$(uuidgen)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          umask 077
+          printf '%s' "$LISTO_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/listo.p12"
+          security import "$RUNNER_TEMP/listo.p12" -k "$keychain" -f pkcs12 \
+            -P "$LISTO_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/listo.p12"
+          # codesign may use the key without a prompt, which nobody is here to answer.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          # codesign searches the list, and notarytool keeps and finds its profile in the default keychain.
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s "$keychain"
+          security find-identity -v -p codesigning "$keychain" | grep -qF "\"$LISTO_SIGN_IDENTITY\"" \
+            || { echo "::error::the certificate does not hold the identity named in LISTO_SIGN_IDENTITY"; exit 1; }
+          xcrun notarytool store-credentials "$LISTO_NOTARY_PROFILE" --keychain "$keychain" \
+            --apple-id "$LISTO_NOTARY_APPLE_ID" --team-id "$LISTO_NOTARY_TEAM_ID" --password "$LISTO_NOTARY_PASSWORD"
+          echo "LISTO_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+      - name: Build, sign and notarize the disk image
+        env:
+          LISTO_SIGN_IDENTITY: ${{ secrets.LISTO_SIGN_IDENTITY }}
+        run: scripts/release.sh
+      - name: Check that exact disk image
+        # Named Listo-<version>.dmg, the image claims to be a release, so verify-package.sh fails
+        # unless it and the app inside are Developer ID signed, stapled and accepted by Gatekeeper
+        # as notarized.
+        env:
+          LISTO_SIGN_IDENTITY: ${{ secrets.LISTO_SIGN_IDENTITY }}
+        run: scripts/verify-package.sh ".build/release/Listo-$(cat VERSION).dmg"
+      - name: Keep the notarized disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Listo-dmg
+          path: .build/release/Listo-*.dmg
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove the temporary keychain
+        if: always()
+        run: |
+          [ -z "${LISTO_KEYCHAIN:-}" ] || security delete-keychain "$LISTO_KEYCHAIN" || true
+          security default-keychain -d user -s login.keychain-db || true
