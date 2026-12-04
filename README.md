@@ -19,7 +19,7 @@ Anthropic's coding assistant, so you need a Claude.ai account that includes Clau
 > See [Compatibility](#compatibility). Anthropic has not approved Listo, and using it may fall
 > outside Anthropic's terms; see [Anthropic's terms](#anthropics-terms).
 
-https://github.com/user-attachments/assets/5063449e-3c58-4a18-b6ca-7646fcc9a1ec
+https://github.com/user-attachments/assets/d748fe8a-a78c-430d-9c51-233ea0d0518a
 
 ## What it does
 
