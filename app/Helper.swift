@@ -189,7 +189,12 @@ final class Helper {
         let engine = process.processIdentifier
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             var pending = Data()
-            while case let data = output.availableData, !data.isEmpty {
+            // This block lasts as long as the engine, so the pool GCD drains after each block is
+            // never drained. Each read gets its own: `availableData` hands back a 16 KB buffer
+            // and the JSON reader a dictionary, autoreleased, for every event.
+            while autoreleasepool(invoking: { () -> Bool in
+                let data = output.availableData
+                guard !data.isEmpty else { return false }
                 pending.append(data)
                 while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
                     let event = HelperEvent(line: Data(pending[..<newline]))
@@ -197,7 +202,8 @@ final class Helper {
                     guard let event else { continue }
                     DispatchQueue.main.async { [self] in if !abandoned { onEvent(event) } }
                 }
-            }
+                return true
+            }) {}
             // Its output closed, so it is going. One that lingers all the same is stopped.
             if exited.wait(timeout: .now() + Self.stopLimit) == .timedOut {
                 kill(engine, SIGKILL)

@@ -19,7 +19,9 @@ enum Voice {
     private static let rule = pattern("^─{10,}$")
 
     static func matches(_ expression: NSRegularExpression, _ text: String) -> Bool {
-        expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        // Called on every look at the screen during a capture, from an engine with no run loop
+        // to drain the match it autoreleases.
+        autoreleasepool { expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
     }
 
     static func promptReady(_ screen: String) -> Bool {
@@ -226,7 +228,13 @@ final class VoiceLog {
         finishedCount = nil
     }
 
+    /// Called every 20 to 50 ms during a capture. Each read autoreleases its data, empty or not,
+    /// and the engine has no run loop to drain it.
     func read() {
+        autoreleasepool { readLines() }
+    }
+
+    private func readLines() {
         partial.append(file.availableDataNow())
         while let newline = partial.firstIndex(of: UInt8(ascii: "\n")) {
             let line = String(decoding: partial[partial.startIndex..<newline], as: UTF8.self)

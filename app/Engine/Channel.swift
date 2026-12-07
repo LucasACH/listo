@@ -4,6 +4,12 @@ import Foundation
 /// JSON event per line on standard output.
 enum Channel {
     static func emit(_ state: String, _ fields: [String: Any] = [:]) {
+        // The engine has no run loop to drain what JSONSerialization autoreleases, and a capture
+        // emits a level every 80 ms.
+        autoreleasepool { send(state, fields) }
+    }
+
+    private static func send(_ state: String, _ fields: [String: Any]) {
         var event = fields
         event["state"] = state
         guard var line = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]) else { return }
@@ -30,9 +36,11 @@ final class Commands {
 
     init() {
         Thread.detachNewThread { [self] in
+            // This thread runs for the engine's life: drain what each request autoreleases.
             while let line = readLine() {
+                let request = autoreleasepool { line.trimmingCharacters(in: .whitespacesAndNewlines) }
                 changed.lock()
-                pending.append(line.trimmingCharacters(in: .whitespacesAndNewlines))
+                pending.append(request)
                 changed.signal()
                 changed.unlock()
             }

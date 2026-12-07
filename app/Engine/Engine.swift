@@ -79,29 +79,33 @@ enum Engine {
         var signIn = SignIn.Answer.unknown
         let commands = Commands()
         while true {
-            let session = try launch(claude: claude, tmux: tmux, workspace: workspace, environment: environment)
-            session.claudeVersion = version
-            let check = status
-            status = nil
-            try session.start(signedIn: check.map { check in { signIn = try check.require() } })
-            var ready = [String: Any]()
-            switch signIn {
-            case .signedIn(let account):
-                if let account {
-                    ready["email"] = account.email
-                    if let plan = account.plan { ready["plan"] = plan }
+            // A pool per session. Without it, what each start and close autoreleases stays until
+            // the engine exits, and a session that breaks is replaced here.
+            try autoreleasepool {
+                let session = try launch(claude: claude, tmux: tmux, workspace: workspace, environment: environment)
+                session.claudeVersion = version
+                let check = status
+                status = nil
+                try session.start(signedIn: check.map { check in { signIn = try check.require() } })
+                var ready = [String: Any]()
+                switch signIn {
+                case .signedIn(let account):
+                    if let account {
+                        ready["email"] = account.email
+                        if let plan = account.plan { ready["plan"] = plan }
+                    }
+                case .unknown:
+                    // Said, so that the app never shows a sign-in nobody confirmed.
+                    ready["signIn"] = "unknown"
                 }
-            case .unknown:
-                // Said, so that the app never shows a sign-in nobody confirmed.
-                ready["signIn"] = "unknown"
+                Channel.emit("ready", ready)
+                try capture(session, commands)
+                lock.lock()
+                let clean = session.close()
+                if clean { Self.session = nil }
+                lock.unlock()
+                guard clean else { throw DictationError(cleanupFailed) }
             }
-            Channel.emit("ready", ready)
-            try capture(session, commands)
-            lock.lock()
-            let clean = session.close()
-            if clean { Self.session = nil }
-            lock.unlock()
-            guard clean else { throw DictationError(cleanupFailed) }
         }
     }
 
@@ -127,38 +131,43 @@ enum Engine {
 
     /// Captures drafts until the session can no longer be reused.
     private static func capture(_ session: Session, _ commands: Commands) throws {
-        while true {
-            if try commands.receive() != "start" { continue }
-            var cancelled = false
-            do {
-                let text = try session.record(commands)
-                // Paste first. Cleanup runs while the user reads the result. Words that may not be
-                // all of them are still the user's: they are delivered, and the doubt said with them.
-                Channel.emit("done", session.mayBeIncomplete ? ["text": text, "warning": Session.incomplete]
-                                                             : ["text": text])
-            } catch is CaptureCancelled {
-                cancelled = true
-                Channel.emit("cancelled")
-            } catch let error as CaptureError {
-                // The message is Listo's own or Claude Code's debug log's, never a line of its screen.
-                Log.write("Capture failed: \(error.message)")
-                let explained = Voice.explained(error.message)
-                // Signed out: this session cannot recover, and the next engine checks afresh.
-                if explained.problem != .failed { throw DictationError(explained.text, explained.problem) }
-                Channel.emit("error", ["text": explained.text, "problem": explained.problem.rawValue])
-            } catch is SessionLost {
-                Log.write("Claude Code stopped during a capture")
-                Channel.emit("error", ["text": "Claude Code stopped unexpectedly. Try again.",
-                                       "problem": Problem.failed.rawValue])
-                return
-            } catch let error as TmuxError {
-                Log.write("tmux refused a command: \(error.message)")
-                Channel.emit("error", ["text": "Claude Code stopped unexpectedly. Try again.",
-                                       "problem": Problem.failed.rawValue])
-                return
-            }
-            if !session.reset(cancelled: cancelled) { return }
+        // The engine never returns to a run loop, so nothing drains autoreleased objects but a
+        // pool of its own. One per request bounds whatever the hot paths' own pools miss.
+        while try autoreleasepool(invoking: { try handle(session, commands) }) {}
+    }
+
+    /// Serves one request. False means the session can no longer be reused.
+    private static func handle(_ session: Session, _ commands: Commands) throws -> Bool {
+        if try commands.receive() != "start" { return true }
+        var cancelled = false
+        do {
+            let text = try session.record(commands)
+            // Paste first. Cleanup runs while the user reads the result. Words that may not be
+            // all of them are still the user's: they are delivered, and the doubt said with them.
+            Channel.emit("done", session.mayBeIncomplete ? ["text": text, "warning": Session.incomplete]
+                                                         : ["text": text])
+        } catch is CaptureCancelled {
+            cancelled = true
+            Channel.emit("cancelled")
+        } catch let error as CaptureError {
+            // The message is Listo's own or Claude Code's debug log's, never a line of its screen.
+            Log.write("Capture failed: \(error.message)")
+            let explained = Voice.explained(error.message)
+            // Signed out: this session cannot recover, and the next engine checks afresh.
+            if explained.problem != .failed { throw DictationError(explained.text, explained.problem) }
+            Channel.emit("error", ["text": explained.text, "problem": explained.problem.rawValue])
+        } catch is SessionLost {
+            Log.write("Claude Code stopped during a capture")
+            Channel.emit("error", ["text": "Claude Code stopped unexpectedly. Try again.",
+                                   "problem": Problem.failed.rawValue])
+            return false
+        } catch let error as TmuxError {
+            Log.write("tmux refused a command: \(error.message)")
+            Channel.emit("error", ["text": "Claude Code stopped unexpectedly. Try again.",
+                                   "problem": Problem.failed.rawValue])
+            return false
         }
+        return session.reset(cancelled: cancelled)
     }
 
     /// Throws when Claude Code cannot be relied on. Returns its version, if it said one.

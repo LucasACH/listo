@@ -142,7 +142,7 @@ final class Session {
     private func waitForPrompt(_ timeout: Double) throws -> Bool {
         let deadline = monotonic() + timeout
         while monotonic() < deadline {
-            if try atPrompt(try screen()) { return true }
+            if try autoreleasepool(invoking: { try atPrompt(try screen()) }) { return true }
             pause(0.02)
         }
         return false
@@ -183,16 +183,21 @@ final class Session {
         var last = ""
         var changed = monotonic()
         var asked: Double?
+        var ready = false
         do {
-            while monotonic() < deadline {
+            // A pool per pass: see `listen`.
+            while monotonic() < deadline, try autoreleasepool(invoking: { () throws -> Bool in
                 let now = try screen()
                 if now != last { changed = monotonic() }
                 last = now
-                if try atPrompt(last) { return }
+                if try atPrompt(last) {
+                    ready = true
+                    return false
+                }
                 // Claude Code's first-run screens (theme, sign-in, notes) need a person. Say so
                 // now instead of after the full wait.
                 if Voice.asksFirstRunQuestion(last) {
-                    if let asked, monotonic() - asked > Self.questionPatience { break }
+                    if let asked, monotonic() - asked > Self.questionPatience { return false }
                     asked = asked ?? monotonic()
                 } else {
                     asked = nil
@@ -200,7 +205,7 @@ final class Session {
                 if trusted || !Voice.asksForTrust(last),
                    !last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    monotonic() - changed > Self.stillPatience {
-                    break
+                    return false
                 }
                 if !trusted, Voice.asksForTrust(last) {
                     // The private workspace is Listo's own empty folder.
@@ -209,7 +214,9 @@ final class Session {
                     trusted = true
                 }
                 pause(0.05)
-            }
+                return true
+            }) {}
+            if ready { return }
         } catch is SessionLost {
             // The one place the log keeps a screen's text, and the only one that can: this session
             // is new and nothing has been dictated into it, so the screen is Claude Code's own.
@@ -286,7 +293,9 @@ final class Session {
         var recording = false
         var released = false
         var nextLevel = 0.0
-        while true {
+        // A pool per pass: a capture can poll for 30 minutes, and the engine has no run loop to
+        // drain what each look at the screen autoreleases.
+        while try autoreleasepool(invoking: { () throws -> Bool in
             let request = try commands.receive(timeout: Self.keyRepeat)
             if request == "cancel" { throw CaptureCancelled() }
             let now = monotonic()
@@ -294,16 +303,16 @@ final class Session {
                 released = true
                 stopAt = min(stopAt, now + Self.releaseGrace)
             }
-            if now >= stopAt { return }
+            if now >= stopAt { return false }
             log.read()
             if log.hasStopped || log.finishedCount != nil {
                 // The key is already up: Claude ending the hold now is the end of the capture.
-                if released { return }
+                if released { return false }
                 // Claude ended the hold on its own while the key is still down. Its text stays in
                 // the draft, so hold again and the next words are appended to it.
-                if try !resume(commands, log, stale) { return }
+                if try !resume(commands, log, stale) { return false }
                 started = monotonic()
-                continue
+                return true
             }
             try keys("Space")
             if !recording {
@@ -332,28 +341,37 @@ final class Session {
                 if let level = Voice.level(screen) { Channel.emit("level", ["level": level]) }
                 nextLevel = now + Self.levelInterval
             }
-        }
+            return true
+        }) {}
     }
 
     /// Starts a new hold once Claude has added the last one to the draft. Returns false if the
     /// user let go meanwhile. Words spoken during this gap are lost.
     private func resume(_ commands: Commands, _ log: VoiceLog, _ stale: Set<String>) throws -> Bool {
         var finishing = Finishing()
-        while log.finishedCount == nil {
+        var resumes = true
+        // A pool per pass: see `listen`.
+        while log.finishedCount == nil, try autoreleasepool(invoking: { () throws -> Bool in
             let request = try commands.receive(timeout: 0.02)
             if request == "cancel" { throw CaptureCancelled() }
-            if request == "stop" { return false }
+            if request == "stop" {
+                resumes = false
+                return false
+            }
             log.read()
             let screen = try screen()
             try check(log, stale, screen)
-            if finishing.done(screen, stopped: log.hasStopped) { break }
+            if finishing.done(screen, stopped: log.hasStopped) { return false }
             if log.finishedCount == nil, monotonic() >= finishing.since + Self.finalizeTimeout {
                 // A new hold now could land in the middle of it. End the capture with the draft so far.
                 Log.write("Claude Code was still finalizing between holds; kept the draft so far. \(describe(screen))")
                 owesTranscript = true
+                resumes = false
                 return false
             }
-        }
+            return true
+        }) {}
+        if !resumes { return false }
         try doubt(finishing, log)
         log.nextHold()
         try hold()
@@ -402,14 +420,15 @@ final class Session {
         // Claude finishes 200 ms after the last Space, then waits for the final transcript.
         var finishing = Finishing()
         var nextScreen = finishing.since
-        while log.finishedCount == nil, !owesTranscript {
+        // A pool per pass: see `listen`.
+        while log.finishedCount == nil, !owesTranscript, try autoreleasepool(invoking: { () throws -> Bool in
             try commands.wait(0.02)
             log.read()
             let now = monotonic()
             if now >= nextScreen {
                 let screen = try screen()
                 try check(log, stale, screen)
-                if finishing.done(screen, stopped: log.hasStopped) { break }
+                if finishing.done(screen, stopped: log.hasStopped) { return false }
                 nextScreen = now + Self.screenInterval
             }
             if log.finishedCount == nil, now >= finishing.since + Self.finalizeTimeout {
@@ -419,7 +438,8 @@ final class Session {
                             + "\(describe((try? screen()) ?? ""))")
                 owesTranscript = true
             }
-        }
+            return true
+        }) {}
         try doubt(finishing, log)
         if log.finishedCount != nil, log.heard == 0 {
             // Silence is not an error, but a dead microphone is: Claude says so a moment later.

@@ -34,6 +34,8 @@ unit SetupModel Interface/SetupModel Problem
 unit Setup Setup/Relocation Setup/ClaudeFix Problem Engine/Log Engine/Environment Engine/Subprocess
 unit Engine Engine/Voice Engine/Engine Engine/Environment Engine/Errors Engine/Session Engine/Tmux \
     Engine/Subprocess Engine/Channel Engine/Log Problem Account
+unit Leak Engine/Voice Engine/Engine Engine/Environment Engine/Errors Engine/Session Engine/Tmux \
+    Engine/Subprocess Engine/Channel Engine/Log Problem Account
 
 # The engine end to end: the app's own executable, the tmux that ships with it, and a stand-in for
 # Claude Code. The test and the stand-in are Python (macOS's /usr/bin/python3), which the build
