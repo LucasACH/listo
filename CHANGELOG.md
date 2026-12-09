@@ -7,6 +7,17 @@ release can change how Listo behaves.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-09
+
+### Fixed
+
+- Dictating into a web page in a Chromium browser (Slack in Dia or Chrome, for example) pastes
+  again instead of only copying. Such browsers describe a page to Listo only once it asks, so the
+  field was not found when the shortcut was pressed. Listo now asks, and looks again when the
+  shortcut is released.
+- Listo no longer grows by about 1 GB for every hour of dictation: the app and its engine now free
+  what each event used.
+
 ## [0.1.0] - 2026-12-04
 
 The first public release.
@@ -48,5 +59,6 @@ The first public release.
   workflow for the signed and notarized path.
 - The MIT license, contributing guide, security policy, code of conduct and issue forms.
 
-[Unreleased]: https://github.com/LucasACH/listo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/LucasACH/listo/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LucasACH/listo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/LucasACH/listo/releases/tag/v0.1.0

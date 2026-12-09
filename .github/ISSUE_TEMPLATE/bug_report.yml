@@ -39,7 +39,7 @@ body:
     attributes:
       label: Listo version
       description: In Finder, select Listo in Applications and choose File › Get Info.
-      placeholder: "0.1.0"
+      placeholder: "0.1.1"
     validations:
       required: true
   - type: dropdown
