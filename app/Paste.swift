@@ -19,7 +19,10 @@ struct PasteTarget {
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
-        guard let field = app.element(kAXFocusedUIElementAttribute) else { return nil }
+        guard let field = app.element(kAXFocusedUIElementAttribute) else {
+            wake(app)
+            return nil
+        }
         AXUIElementSetMessagingTimeout(field, messagingTimeout)
 
         let role = field.value(kAXRoleAttribute) as? String
@@ -40,6 +43,14 @@ struct PasteTarget {
             return nil
         }
         return field
+    }
+
+    /// Chromium and Electron apps (Dia, Chrome, Slack…) describe their web content only once an
+    /// accessibility client asks them to, and until then report no focused element at all. This
+    /// asks. The tree is built a moment later, so the caller looks for the editor again when the
+    /// shortcut is released. Apps that do not know the attribute ignore it.
+    private static func wake(_ app: AXUIElement) {
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
     /// Replaces the selection on the recorded editor and returns the text it accepted.

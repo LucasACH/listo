@@ -34,6 +34,9 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var shortcut = Settings.shortcutKeys.map(PushToTalkShortcut.init(keys:)) ?? PushToTalkShortcut()
     private var gesture = DictationGesture()
     private var pasteTarget: PasteTarget?
+    // The app in front when a hold began without an editor to paste into: one that had not yet
+    // described its content may have one by the release.
+    private var pasteApp: pid_t?
     // Whether the capture in progress began with a double press.
     private var lockedCapture = false
     // How the last dictation ended, while the status item and the menu still say so.
@@ -830,6 +833,7 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func startDictation(locked: Bool) {
         pasteTarget = locked ? nil : PasteTarget.focused()
+        pasteApp = locked || pasteTarget != nil ? nil : NSWorkspace.shared.frontmostApplication?.processIdentifier
         lockedCapture = locked
         outcomeTimer?.invalidate()
         outcome = nil
@@ -888,7 +892,12 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pasteTarget = nil
         } else if lockedCapture {
             pasteTarget = PasteTarget.focused()
+        } else if pasteTarget == nil, let pasteApp,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pasteApp {
+            // The press found no editor because the app had not described it yet; it has now.
+            pasteTarget = PasteTarget.focused()
         }
+        pasteApp = nil
         awaitTranscript()
         send("stop")
     }
@@ -940,6 +949,7 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
         deadline?.invalidate()
         phase = .idle
         pasteTarget = nil
+        pasteApp = nil
         gesture.ended()
         refresh()
         // A hold that began while this dictation was finishing, and is still down, starts now.
