@@ -39,7 +39,11 @@ struct PasteTarget {
         default:
             return nil
         }
-        guard Focus.canInsert(role: role, subrole: subrole, secureInput: IsSecureEventInputEnabled()) else {
+        var settable = DarwinBoolean(false)
+        let editable = AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable)
+            == .success && settable.boolValue
+        guard Focus.canInsert(role: role, subrole: subrole, editable: editable,
+                              secureInput: IsSecureEventInputEnabled()) else {
             return nil
         }
         return field
@@ -120,8 +124,14 @@ enum Focus {
         return CFEqual(recorded, current)
     }
 
-    static func canInsert(role: String?, subrole: String?, secureInput: Bool) -> Bool {
-        !secureInput && subrole != kAXSecureTextFieldSubrole && (role == kAXTextFieldRole || role == kAXTextAreaRole)
+    /// Text fields and areas, and combo boxes: a web search box with suggestions (YouTube, Google…)
+    /// is a combo box. Beyond those roles, an element that lets its selected text be replaced is an
+    /// editor whatever it calls itself, which covers rich web editors with unusual roles.
+    private static let editorRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole]
+
+    static func canInsert(role: String?, subrole: String?, editable: Bool, secureInput: Bool) -> Bool {
+        guard !secureInput, subrole != kAXSecureTextFieldSubrole else { return false }
+        return editable || role.map(editorRoles.contains) == true
     }
 }
 
