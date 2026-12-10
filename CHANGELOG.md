@@ -7,6 +7,16 @@ release can change how Listo behaves.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-10
+
+### Changed
+
+- Recording starts as soon as the shortcut is pressed. Listo used to ask the app in front for its
+  text field first, which on a busy Mac could hold up the start by up to about a second; it now
+  asks once the microphone is on its way.
+- When a transcript is copied rather than pasted, the log in `~/Library/Logs/Listo` says why, such
+  as focus moving to another element. It never records what was dictated.
+
 ## [0.1.2] - 2026-12-10
 
 ### Fixed
@@ -68,7 +78,8 @@ The first public release.
   workflow for the signed and notarized path.
 - The MIT license, contributing guide, security policy, code of conduct and issue forms.
 
-[Unreleased]: https://github.com/LucasACH/listo/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/LucasACH/listo/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/LucasACH/listo/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/LucasACH/listo/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LucasACH/listo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/LucasACH/listo/releases/tag/v0.1.0

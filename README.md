@@ -14,7 +14,7 @@ Anthropic's coding assistant, so you need a Claude.ai account that includes Clau
 **[Install Listo](#install)** · [What it does](#what-it-does) ·
 [Privacy and permissions](#privacy-and-permissions) · [Troubleshooting](#troubleshooting)
 
-> **Status:** early (0.1.2). macOS only. Listo depends on how Claude Code draws its screen and
+> **Status:** early (0.1.3). macOS only. Listo depends on how Claude Code draws its screen and
 > writes its debug log, which are not a public interface, so a Claude Code update can break it.
 > See [Compatibility](#compatibility). Anthropic has not approved Listo, and using it may fall
 > outside Anthropic's terms; see [Anthropic's terms](#anthropics-terms).
