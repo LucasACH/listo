@@ -7,19 +7,35 @@ struct PasteTarget {
     private let pid: pid_t
     private let field: AXUIElement
 
+    /// Why the last lookup or insertion found nowhere to put the transcript, for the log. Says
+    /// what the app reported, never anything typed. Main thread only.
+    private(set) static var miss: String?
+
     static func focused() -> Self? {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              pid != getpid(),
-              let field = editor(in: pid), field.selection != nil else { return nil }
+        miss = nil
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+            miss = "no app in front"
+            return nil
+        }
+        guard pid != getpid(), let field = editor(in: pid) else { return nil }
+        guard field.selection != nil else {
+            miss = "the focused editor reports no cursor"
+            return nil
+        }
         return Self(pid: pid, field: field)
     }
 
     private static func editor(in pid: pid_t) -> AXUIElement? {
-        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+        guard AXIsProcessTrusted() else { miss = "Accessibility is not granted"; return nil }
+        guard !IsSecureEventInputEnabled() else { miss = "secure input is on"; return nil }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+            miss = "another app came to the front"
+            return nil
+        }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         guard let field = app.element(kAXFocusedUIElementAttribute) else {
+            miss = "the app reports no focused element"
             wake(app)
             return nil
         }
@@ -37,6 +53,7 @@ struct PasteTarget {
             // Ordinary editable fields may have no subrole.
             subrole = nil
         default:
+            miss = "the focused element did not answer (\(result.rawValue))"
             return nil
         }
         var settable = DarwinBoolean(false)
@@ -44,6 +61,7 @@ struct PasteTarget {
             == .success && settable.boolValue
         guard Focus.canInsert(role: role, subrole: subrole, editable: editable,
                               secureInput: IsSecureEventInputEnabled()) else {
+            miss = "the focused element is not an editor (\(role ?? "no role")\(subrole.map { "/" + $0 } ?? ""))"
             return nil
         }
         return field
@@ -59,8 +77,16 @@ struct PasteTarget {
 
     /// Replaces the selection on the recorded editor and returns the text it accepted.
     func insert(_ transcript: String) -> String? {
-        guard let editor = Self.editor(in: pid), Focus.matches(field, editor),
-              let selection = editor.selection else { return nil }
+        Self.miss = nil
+        guard let editor = Self.editor(in: pid) else { return nil }
+        guard Focus.matches(field, editor) else {
+            Self.miss = "focus moved to another element"
+            return nil
+        }
+        guard let selection = editor.selection else {
+            Self.miss = "the editor reports no cursor"
+            return nil
+        }
 
         let text = Spacing.joined(transcript, after: editor.character(before: selection.location))
         // Looking up spacing may take time. Confirm the target and selection again immediately
@@ -69,7 +95,10 @@ struct PasteTarget {
               let latest = current.selection, latest.location == selection.location,
               latest.length == selection.length,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              !IsSecureEventInputEnabled() else { return nil }
+              !IsSecureEventInputEnabled() else {
+            if Self.miss == nil { Self.miss = "focus or the selection changed while spacing was looked up" }
+            return nil
+        }
 
         let attribute = kAXSelectedTextAttribute as CFString
         var settable = DarwinBoolean(false)
@@ -101,12 +130,21 @@ struct PasteTarget {
     /// Sends ⌘V to the recorded editor, with the transcript borrowed onto the clipboard, when
     /// that editor still has focus. Says whether it did.
     private func paste(_ text: String) -> Bool {
-        guard CGPreflightPostEventAccess(), let current = Self.editor(in: pid), Focus.matches(field, current)
-        else { return false }
+        guard CGPreflightPostEventAccess() else {
+            Self.miss = "the editor dropped the write and Listo may not send ⌘V"
+            return false
+        }
+        guard let current = Self.editor(in: pid), Focus.matches(field, current) else {
+            if Self.miss == nil { Self.miss = "the editor dropped the write and focus moved before ⌘V" }
+            return false
+        }
         let strokes = [true, false].compactMap {
             CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: $0)
         }
-        guard strokes.count == 2, let restore = Clipboard.borrow(for: text) else { return false }
+        guard strokes.count == 2, let restore = Clipboard.borrow(for: text) else {
+            Self.miss = "the clipboard could not be borrowed for ⌘V"
+            return false
+        }
         for stroke in strokes {
             stroke.flags = .maskCommand
             stroke.postToPid(pid)

@@ -832,8 +832,8 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Capture
 
     private func startDictation(locked: Bool) {
-        pasteTarget = locked ? nil : PasteTarget.focused()
-        pasteApp = locked || pasteTarget != nil ? nil : NSWorkspace.shared.frontmostApplication?.processIdentifier
+        pasteTarget = nil
+        pasteApp = nil
         lockedCapture = locked
         outcomeTimer?.invalidate()
         outcome = nil
@@ -856,6 +856,12 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                 }
             }
+        }
+        // The editor is looked up once the microphone is on its way: asking a busy app for its
+        // focus can take a while, and it must not hold up the start of recording.
+        if !locked, [.authorizing, .starting, .recording].contains(phase) {
+            pasteTarget = PasteTarget.focused()
+            pasteApp = pasteTarget != nil ? nil : NSWorkspace.shared.frontmostApplication?.processIdentifier
         }
         refresh()
     }
@@ -1093,7 +1099,12 @@ final class Listo: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func deliver(_ transcript: String) -> DictationStatus {
         TranscriptDelivery.deliver(transcript, alsoCopy: Settings.alsoCopies) { text in
-            pasteTarget?.insert(text)
+            let inserted = pasteTarget?.insert(text)
+            if inserted == nil {
+                let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown app"
+                Log.write("Copied rather than pasted into \(app): \(PasteTarget.miss ?? "no editor was found")")
+            }
+            return inserted
         }
     }
 
