@@ -7,6 +7,15 @@ release can change how Listo behaves.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
+### Fixed
+
+- Dictating into a search box with suggestions, such as YouTube's or Google's, pastes instead of
+  only copying. Such boxes describe themselves as combo boxes, which Listo did not count as text
+  fields. Listo now also pastes into any element that lets its selected text be replaced, whatever
+  it calls itself.
+
 ## [0.1.1] - 2026-12-09
 
 ### Fixed
@@ -59,6 +68,7 @@ The first public release.
   workflow for the signed and notarized path.
 - The MIT license, contributing guide, security policy, code of conduct and issue forms.
 
-[Unreleased]: https://github.com/LucasACH/listo/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/LucasACH/listo/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/LucasACH/listo/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LucasACH/listo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/LucasACH/listo/releases/tag/v0.1.0
